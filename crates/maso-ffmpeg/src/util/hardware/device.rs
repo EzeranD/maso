@@ -5,7 +5,7 @@
 use std::{
     ffi::{CStr, CString},
     fmt, iter,
-    ptr::{self},
+    ptr::{self, NonNull},
 };
 
 use ffmsys::{
@@ -14,6 +14,7 @@ use ffmsys::{
 };
 use snafu::{ResultExt, Snafu};
 
+use super::private;
 use crate::util::{
     Code,
     buffer::{self, BufferRef, Error::NullBuffer},
@@ -34,6 +35,25 @@ pub struct DeviceContext {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DeviceType(AVHWDeviceType);
+
+pub enum HwContext<'a> {
+    Unknown,
+    Vaapi(super::vaapi::Device<'a>),
+    #[cfg(all(target_os = "windows", feature = "d3d11"))]
+    D3d11(super::d3d11::Device<'a>),
+    #[cfg(unix)]
+    Drm(super::drm::Device<'a>),
+    #[cfg(all(feature = "vulkan", ffmpeg_6_1))]
+    Vulkan(super::vulkan::Device<'a>),
+    #[cfg(all(target_os = "windows", feature = "d3d12", ffmpeg_7_0))]
+    D3d12(super::d3d12::Device<'a>),
+}
+
+pub trait HwContextKind<'a>: private::Sealed {
+    type Output;
+
+    fn get(ctx: HwContext<'a>) -> Option<Self::Output>;
+}
 
 impl DeviceContext {
     pub fn new(device_type: DeviceType) -> Result<Self, Error> {
@@ -60,12 +80,43 @@ impl DeviceContext {
     }
 
     pub fn device_type(&self) -> DeviceType {
-        let device = unsafe { &*self.inner.data_ptr::<AVHWDeviceContext>() };
-        DeviceType::from_raw(device.type_)
+        DeviceType::from_raw(self.device().type_)
     }
-}
 
-impl DeviceContext {
+    pub fn hwctx(&self) -> HwContext<'_> {
+        let Some(hwctx) = NonNull::new(self.device().hwctx) else {
+            return HwContext::Unknown;
+        };
+        unsafe {
+            match self.device_type().as_raw() {
+                AVHWDeviceType::AV_HWDEVICE_TYPE_VAAPI => {
+                    HwContext::Vaapi(super::vaapi::Device::from_raw(hwctx))
+                }
+                #[cfg(all(target_os = "windows", feature = "d3d11"))]
+                AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA => {
+                    HwContext::D3d11(super::d3d11::Device::from_raw(hwctx))
+                }
+                #[cfg(unix)]
+                AVHWDeviceType::AV_HWDEVICE_TYPE_DRM => {
+                    HwContext::Drm(super::drm::Device::from_raw(hwctx))
+                }
+                #[cfg(all(feature = "vulkan", ffmpeg_6_1))]
+                AVHWDeviceType::AV_HWDEVICE_TYPE_VULKAN => {
+                    HwContext::Vulkan(super::vulkan::Device::from_raw(hwctx))
+                }
+                #[cfg(all(target_os = "windows", feature = "d3d12", ffmpeg_7_0))]
+                AVHWDeviceType::AV_HWDEVICE_TYPE_D3D12VA => {
+                    HwContext::D3d12(super::d3d12::Device::from_raw(hwctx))
+                }
+                _ => HwContext::Unknown,
+            }
+        }
+    }
+
+    fn device(&self) -> &AVHWDeviceContext {
+        unsafe { &*self.inner.data_ptr::<AVHWDeviceContext>() }
+    }
+
     pub unsafe fn from_buffer(inner: BufferRef) -> Self {
         Self { inner }
     }
@@ -135,5 +186,75 @@ impl DeviceType {
 impl fmt::Display for DeviceType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.name().unwrap_or("unknown"))
+    }
+}
+
+impl<'a> HwContext<'a> {
+    pub fn get<K: HwContextKind<'a>>(self) -> Option<K::Output> {
+        K::get(self)
+    }
+}
+
+impl<'a> HwContextKind<'a> for super::vaapi::Vaapi {
+    type Output = super::vaapi::Device<'a>;
+
+    fn get(ctx: HwContext<'a>) -> Option<Self::Output> {
+        if let HwContext::Vaapi(vaapi) = ctx {
+            Some(vaapi)
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(all(target_os = "windows", feature = "d3d11"))]
+impl<'a> HwContextKind<'a> for super::d3d11::D3d11 {
+    type Output = super::d3d11::Device<'a>;
+
+    fn get(ctx: HwContext<'a>) -> Option<Self::Output> {
+        if let HwContext::D3d11(d3d11) = ctx {
+            Some(d3d11)
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(unix)]
+impl<'a> HwContextKind<'a> for super::drm::Drm {
+    type Output = super::drm::Device<'a>;
+
+    fn get(ctx: HwContext<'a>) -> Option<Self::Output> {
+        if let HwContext::Drm(drm) = ctx {
+            Some(drm)
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(all(feature = "vulkan", ffmpeg_6_1))]
+impl<'a> HwContextKind<'a> for super::vulkan::Vulkan {
+    type Output = super::vulkan::Device<'a>;
+
+    fn get(ctx: HwContext<'a>) -> Option<Self::Output> {
+        if let HwContext::Vulkan(vulkan) = ctx {
+            Some(vulkan)
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(all(target_os = "windows", feature = "d3d12", ffmpeg_7_0))]
+impl<'a> HwContextKind<'a> for super::d3d12::D3d12 {
+    type Output = super::d3d12::Device<'a>;
+
+    fn get(ctx: HwContext<'a>) -> Option<Self::Output> {
+        if let HwContext::D3d12(d3d12) = ctx {
+            Some(d3d12)
+        } else {
+            None
+        }
     }
 }

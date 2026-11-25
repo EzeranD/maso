@@ -6,7 +6,6 @@ use std::{
     ffi::{CStr, c_int},
     fmt,
     marker::PhantomData,
-    mem,
     ptr::NonNull,
 };
 
@@ -15,16 +14,19 @@ use bitflags::bitflags;
 use ffmsys::av_frame_replace;
 use ffmsys::{
     AV_FRAME_CROP_UNALIGNED, AV_NOPTS_VALUE, AVFrame, AVFrameSideData, AVFrameSideDataType,
-    av_frame_alloc, av_frame_apply_cropping, av_frame_clone, av_frame_copy, av_frame_free,
-    av_frame_get_plane_buffer, av_frame_get_side_data, av_frame_is_writable,
-    av_frame_make_writable, av_frame_side_data_name,
+    av_frame_alloc, av_frame_clone, av_frame_copy, av_frame_free, av_frame_get_plane_buffer,
+    av_frame_get_side_data, av_frame_is_writable, av_frame_make_writable, av_frame_side_data_name,
 };
 #[cfg(not(ffmpeg_6_1))]
 use ffmsys::{av_frame_ref, av_frame_unref};
 use snafu::{OptionExt, ResultExt, Snafu};
 
 pub use crate::util::media::{Audio, Video};
-use crate::util::{Code, buffer::BufferRef, media::Kind as MediaKind, pixel::PixelFormat};
+use crate::util::{Code, buffer::BufferRef, media::Kind as MediaKind};
+
+mod video;
+pub use video::{Data as VideoData, DataKind as VideoDataKind, MapFlags, Software};
+pub(crate) use video::{map_frame, private as video_private};
 
 #[derive(Debug, Snafu)]
 pub enum Error {
@@ -42,6 +44,8 @@ pub enum Error {
     InvalidCrop,
     #[snafu(display("failed to crop frame"))]
     ApplyCrop { source: Code },
+    #[snafu(display("failed to map hardware frame"))]
+    Map { source: Code },
 }
 
 pub struct Frame<K: Kind> {
@@ -63,40 +67,6 @@ bitflags! {
     #[derive(Default)]
     pub struct CropFlags: c_int {
         const UNALIGNED = AV_FRAME_CROP_UNALIGNED as c_int;
-    }
-}
-
-impl Frame<Video> {
-    pub fn width(&self) -> u32 {
-        unsafe { self.ptr.as_ref().width.max(0) as u32 }
-    }
-
-    pub fn height(&self) -> u32 {
-        unsafe { self.ptr.as_ref().height.max(0) as u32 }
-    }
-
-    pub fn format(&self) -> PixelFormat {
-        unsafe {
-            let format = self.ptr.as_ref().format;
-            if format < 0 {
-                PixelFormat::NONE
-            } else {
-                PixelFormat::from_raw(mem::transmute(format))
-            }
-        }
-    }
-
-    pub fn apply_crop(&mut self, flags: Option<CropFlags>) -> Result<(), Error> {
-        unsafe {
-            let res = av_frame_apply_cropping(self.as_mut_ptr(), flags.unwrap_or_default().bits());
-            if res == Code::RANGE.as_raw() {
-                return InvalidCropSnafu.fail();
-            }
-            if res < 0 {
-                return Err(res.into()).context(ApplyCropSnafu);
-            }
-            Ok(())
-        }
     }
 }
 
