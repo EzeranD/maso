@@ -8,7 +8,7 @@ use std::{ffi::c_void, marker::PhantomData, ptr::NonNull};
 use ffmsys::{AVColorRange, AVVTFramesContext};
 
 #[cfg(ffmpeg_7_0)]
-use crate::util::hardware::frames::Uninitialized;
+use crate::util::hardware::Uninitialized;
 use crate::util::{
     frame::{Error, Frame, MapFlags, Video, VideoData, VideoDataKind, map_frame, video_private},
     hardware::{FramesContext, Initialized},

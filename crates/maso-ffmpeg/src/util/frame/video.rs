@@ -27,7 +27,7 @@ pub enum Data<'a> {
     D3d11(hardware::d3d11::Data<'a>),
     #[cfg(unix)]
     Drm(hardware::drm::Data<'a>),
-    #[cfg(all(feature = "vulkan", ffmpeg_6_1))]
+    #[cfg(feature = "vulkan")]
     Vulkan(hardware::vulkan::Data<'a>),
     #[cfg(all(target_os = "windows", feature = "d3d12", ffmpeg_7_0))]
     D3d12(hardware::d3d12::Data<'a>),
@@ -109,7 +109,7 @@ impl Frame<Video> {
             AVPixelFormat::AV_PIX_FMT_DRM_PRIME => {
                 hardware::drm::Data::new(self).map_or(Data::Unknown, Data::Drm)
             }
-            #[cfg(all(feature = "vulkan", ffmpeg_6_1))]
+            #[cfg(feature = "vulkan")]
             AVPixelFormat::AV_PIX_FMT_VULKAN => {
                 hardware::vulkan::Data::new(self).map_or(Data::Unknown, Data::Vulkan)
             }

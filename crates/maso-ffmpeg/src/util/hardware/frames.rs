@@ -7,14 +7,13 @@ use std::{
     ptr::{self, NonNull},
 };
 
-use error::{DeviceMismatchSnafu, InitSnafu, MissingDeviceSnafu, NoConfigSnafu, NotOfferedSnafu};
 use ffmsys::{
     AVBufferRef, AVHWDeviceType, AVHWFramesContext, av_hwframe_ctx_init,
     avcodec_get_hw_frames_parameters,
 };
 use snafu::{OptionExt, ResultExt, Snafu, ensure};
 
-use super::{DeviceContext, private};
+use super::{DeviceContext, Initialized, Uninitialized, private};
 use crate::{
     codec::{
         context::GetFormatContext,
@@ -28,7 +27,6 @@ use crate::{
 };
 
 #[derive(Debug, Snafu)]
-#[snafu(module)]
 pub enum Error {
     #[snafu(display("format is not offered by the decoder"))]
     NotOffered,
@@ -52,11 +50,6 @@ pub struct FramesContext<State = Uninitialized> {
     _state: PhantomData<State>,
 }
 
-pub struct Uninitialized;
-
-#[derive(Clone)]
-pub struct Initialized;
-
 pub enum HwContext<'a, State = Initialized> {
     Unknown,
     Vaapi(super::vaapi::Frames<'a, State>),
@@ -64,7 +57,7 @@ pub enum HwContext<'a, State = Initialized> {
     VideoToolbox(super::videotoolbox::Frames<'a, State>),
     #[cfg(all(target_os = "windows", feature = "d3d11"))]
     D3d11(super::d3d11::Frames<'a, State>),
-    #[cfg(all(feature = "vulkan", ffmpeg_6_1))]
+    #[cfg(feature = "vulkan")]
     Vulkan(super::vulkan::Frames<'a, State>),
     #[cfg(all(target_os = "windows", feature = "d3d12", ffmpeg_7_0))]
     D3d12(super::d3d12::Frames<'a, State>),
@@ -109,20 +102,10 @@ impl FramesContext<Uninitialized> {
             )
         };
         if res < 0 {
-            return Err(Error::GetParameters {
-                source: Code::from(res),
-            });
+            return Err(res.into()).context(GetParametersSnafu);
         }
 
-        let inner = unsafe { BufferRef::from_ptr(ptr).ok_or(NullBuffer)? };
-        if inner.data_ptr::<AVHWFramesContext>().is_null() {
-            return Err(NullBuffer.into());
-        }
-
-        Ok(Self {
-            inner,
-            _state: PhantomData,
-        })
+        Ok(unsafe { Self::from_ptr(ptr) }.ok_or(NullBuffer)?)
     }
 
     pub fn init(mut self) -> Result<FramesContext<Initialized>, Error> {
@@ -137,7 +120,7 @@ impl FramesContext<Uninitialized> {
     }
 
     pub fn hwctx_mut(&mut self) -> HwContext<'_, Uninitialized> {
-        self.hwctx_as::<Uninitialized>()
+        self.hwctx_inner()
     }
 
     pub fn set_initial_pool_size(&mut self, size: usize) {
@@ -147,8 +130,23 @@ impl FramesContext<Uninitialized> {
 }
 
 impl FramesContext<Initialized> {
+    pub fn hwctx(&self) -> HwContext<'_> {
+        self.hwctx_inner()
+    }
+}
+
+impl<State> FramesContext<State> {
+    pub unsafe fn from_ptr(ptr: *mut AVBufferRef) -> Option<Self> {
+        let inner = unsafe { BufferRef::from_ptr(ptr)? };
+        Self::from_inner(inner)
+    }
+
     pub unsafe fn ref_from_ptr(ptr: *mut AVBufferRef) -> Option<Self> {
         let inner = unsafe { BufferRef::ref_from_ptr(ptr).ok()? };
+        Self::from_inner(inner)
+    }
+
+    fn from_inner(inner: BufferRef) -> Option<Self> {
         if inner.data_ptr::<AVHWFramesContext>().is_null() {
             return None;
         }
@@ -157,16 +155,9 @@ impl FramesContext<Initialized> {
             _state: PhantomData,
         })
     }
-}
 
-impl<State> FramesContext<State> {
     pub fn device_ctx(&self) -> Option<DeviceContext> {
-        let inner = unsafe { BufferRef::ref_from_ptr(self.frames().device_ref).ok()? };
-        Some(unsafe { DeviceContext::from_buffer(inner) })
-    }
-
-    pub fn hwctx(&self) -> HwContext<'_, State> {
-        self.hwctx_as::<State>()
+        unsafe { DeviceContext::ref_from_ptr(self.frames().device_ref) }
     }
 
     pub fn initial_pool_size(&self) -> usize {
@@ -189,7 +180,19 @@ impl<State> FramesContext<State> {
         self.frames().height.max(0) as u32
     }
 
-    fn hwctx_as<S>(&self) -> HwContext<'_, S> {
+    pub fn as_ptr(&self) -> *const AVBufferRef {
+        self.inner.as_ptr()
+    }
+
+    pub fn as_mut_ptr(&mut self) -> *mut AVBufferRef {
+        self.inner.as_mut_ptr()
+    }
+
+    pub fn into_ptr(self) -> *mut AVBufferRef {
+        self.inner.into_ptr()
+    }
+
+    fn hwctx_inner(&self) -> HwContext<'_, State> {
         unsafe {
             let frames = &*self.inner.data_ptr::<AVHWFramesContext>();
             let Some(hwctx) = NonNull::new(frames.hwctx) else {
@@ -210,7 +213,7 @@ impl<State> FramesContext<State> {
                 AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA => {
                     HwContext::D3d11(super::d3d11::Frames::from_raw(hwctx))
                 }
-                #[cfg(all(feature = "vulkan", ffmpeg_6_1))]
+                #[cfg(feature = "vulkan")]
                 AVHWDeviceType::AV_HWDEVICE_TYPE_VULKAN => {
                     HwContext::Vulkan(super::vulkan::Frames::from_raw(hwctx))
                 }
@@ -225,14 +228,6 @@ impl<State> FramesContext<State> {
 
     fn frames(&self) -> &AVHWFramesContext {
         unsafe { &*self.inner.data_ptr::<AVHWFramesContext>() }
-    }
-
-    pub(crate) fn as_mut_ptr(&mut self) -> *mut AVBufferRef {
-        self.inner.as_mut_ptr()
-    }
-
-    pub fn into_ptr(self) -> *mut AVBufferRef {
-        self.inner.into_ptr()
     }
 }
 
@@ -280,7 +275,7 @@ impl<'a, State> HwContextKind<'a, State> for super::d3d11::D3d11 {
     }
 }
 
-#[cfg(all(feature = "vulkan", ffmpeg_6_1))]
+#[cfg(feature = "vulkan")]
 impl<'a, State> HwContextKind<'a, State> for super::vulkan::Vulkan {
     type Output = super::vulkan::Frames<'a, State>;
 

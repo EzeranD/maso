@@ -13,16 +13,16 @@ pub mod frames;
 pub mod vaapi;
 #[cfg(all(target_vendor = "apple", feature = "videotoolbox"))]
 pub mod videotoolbox;
-#[cfg(all(feature = "vulkan", ffmpeg_6_1))]
+#[cfg(feature = "vulkan")]
 pub mod vulkan;
 
-pub use device::{
-    DeviceContext, Error as DeviceError, HwContext as DeviceHwContext,
-    HwContextKind as DeviceHwContextKind,
-};
-pub use frames::{
-    FramesContext, HwContext as FramesHwContext, HwContextKind as FramesHwContextKind, Initialized,
-};
+pub use device::DeviceContext;
+pub use frames::FramesContext;
+
+pub struct Uninitialized;
+
+#[derive(Clone)]
+pub struct Initialized;
 
 mod private {
     pub trait Sealed {}

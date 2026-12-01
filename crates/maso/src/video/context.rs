@@ -30,7 +30,7 @@ pub enum Error {
     #[snafu(transparent)]
     Context { source: context::Error },
     #[snafu(transparent)]
-    DeviceContext { source: hardware::DeviceError },
+    DeviceContext { source: hardware::device::Error },
 }
 
 pub struct Context {

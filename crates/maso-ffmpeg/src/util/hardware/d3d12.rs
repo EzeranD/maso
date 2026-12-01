@@ -8,7 +8,7 @@ use std::{ffi::c_void, marker::PhantomData, os::windows::io::BorrowedHandle, ptr
 use bitflags::bitflags;
 #[cfg(ffmpeg_8_1)]
 use ffmsys::AVD3D12VAFrameFlags;
-use ffmsys::{AVD3D12VADeviceContext, AVD3D12VAFrame, AVD3D12VAFramesContext};
+use ffmsys::{AVD3D12VADeviceContext, AVD3D12VAFrame, AVD3D12VAFramesContext, AVHWDeviceContext};
 #[cfg(ffmpeg_8_1)]
 use windows::Win32::Graphics::Direct3D12::D3D12_HEAP_FLAGS;
 #[cfg(ffmpeg_7_1)]
@@ -27,15 +27,16 @@ use windows::{
 
 use crate::util::{
     frame::{Error, Frame, MapFlags, Video, VideoData, VideoDataKind, map_frame, video_private},
-    hardware::{FramesContext, Initialized, frames::Uninitialized},
+    hardware::{FramesContext, Initialized, Uninitialized},
     pixel::PixelFormat,
 };
 
 pub struct D3d12;
 
-pub struct Device<'a> {
+pub struct Device<'a, State = Initialized> {
     ptr: NonNull<AVD3D12VADeviceContext>,
     _owner: PhantomData<&'a ()>,
+    _state: PhantomData<State>,
 }
 
 pub struct Frames<'a, State = Initialized> {
@@ -59,6 +60,17 @@ bitflags! {
     }
 }
 
+pub(super) unsafe fn prepare(device: &mut AVHWDeviceContext) {
+    device.free = Some(free_device);
+}
+
+unsafe extern "C" fn free_device(device: *mut AVHWDeviceContext) {
+    let hwctx = unsafe { &mut *(*device).hwctx.cast::<AVD3D12VADeviceContext>() };
+    if !hwctx.device.is_null() {
+        unsafe { drop(ID3D12Device::from_raw(hwctx.device.cast())) };
+    }
+}
+
 impl<'a> VideoDataKind<'a> for D3d12 {
     type Output = Data<'a>;
 
@@ -74,7 +86,7 @@ impl<'a> VideoDataKind<'a> for D3d12 {
 impl super::private::Sealed for D3d12 {}
 impl video_private::Sealed for D3d12 {}
 
-impl Device<'_> {
+impl<State> Device<'_, State> {
     pub fn device(&self) -> Option<&ID3D12Device> {
         unsafe {
             let raw = (&raw const self.ptr.as_ref().device).cast();
@@ -105,7 +117,28 @@ impl Device<'_> {
         Self {
             ptr: ptr.cast(),
             _owner: PhantomData,
+            _state: PhantomData,
         }
+    }
+}
+
+impl Device<'_, Uninitialized> {
+    pub fn set_device(&mut self, device: ID3D12Device) {
+        let slot = unsafe { &mut self.ptr.as_mut().device };
+        let prev = std::mem::replace(slot, device.into_raw().cast());
+        if !prev.is_null() {
+            unsafe { drop(ID3D12Device::from_raw(prev.cast())) };
+        }
+    }
+
+    #[cfg(ffmpeg_8_1)]
+    pub fn set_resource_flags(&mut self, flags: D3D12_RESOURCE_FLAGS) {
+        unsafe { self.ptr.as_mut().resource_flags = flags.0 as u32 };
+    }
+
+    #[cfg(ffmpeg_8_1)]
+    pub fn set_heap_flags(&mut self, flags: D3D12_HEAP_FLAGS) {
+        unsafe { self.ptr.as_mut().heap_flags = flags.0 as u32 };
     }
 }
 

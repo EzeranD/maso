@@ -33,7 +33,6 @@ use crate::{
     },
     util::{
         Code, Extensions,
-        buffer::BufferRef,
         frame::{Frame, Kind as FrameKind},
         hardware::{DeviceContext, FramesContext, Initialized},
         media::Kind,
@@ -80,8 +79,7 @@ impl Inner {
     pub(super) fn device_ctx(&self) -> Option<DeviceContext> {
         unsafe {
             let ptr = self.ptr.as_ref().hw_device_ctx;
-            let buffer = BufferRef::ref_from_ptr(ptr).ok()?;
-            Some(DeviceContext::from_buffer(buffer))
+            DeviceContext::ref_from_ptr(ptr)
         }
     }
 

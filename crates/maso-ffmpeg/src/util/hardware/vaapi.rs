@@ -9,15 +9,16 @@ use ffmsys::{AVVAAPIDeviceContext, AVVAAPIFramesContext};
 
 use crate::util::{
     frame::{Error, Frame, MapFlags, Video, VideoData, VideoDataKind, map_frame, video_private},
-    hardware::{FramesContext, Initialized},
+    hardware::{FramesContext, Initialized, Uninitialized},
     pixel::PixelFormat,
 };
 
 pub struct Vaapi;
 
-pub struct Device<'a> {
+pub struct Device<'a, State = Initialized> {
     ptr: NonNull<AVVAAPIDeviceContext>,
     _owner: PhantomData<&'a ()>,
+    _state: PhantomData<State>,
 }
 
 pub struct Frames<'a, State = Initialized> {
@@ -64,8 +65,8 @@ impl<'a> VideoDataKind<'a> for Vaapi {
 impl super::private::Sealed for Vaapi {}
 impl video_private::Sealed for Vaapi {}
 
-impl<'a> Device<'a> {
-    pub fn display(&self) -> Option<Display<'a>> {
+impl<State> Device<'_, State> {
+    pub fn display(&self) -> Option<Display<'_>> {
         let display = unsafe { self.ptr.as_ref().display };
         let ptr = NonNull::new(display)?;
         Some(Display {
@@ -83,7 +84,18 @@ impl<'a> Device<'a> {
         Self {
             ptr: ptr.cast(),
             _owner: PhantomData,
+            _state: PhantomData,
         }
+    }
+}
+
+impl Device<'_, Uninitialized> {
+    pub unsafe fn set_display(&mut self, display: *mut c_void) {
+        unsafe { self.ptr.as_mut().display = display };
+    }
+
+    pub fn set_driver_quirks(&mut self, quirks: DriverQuirks) {
+        unsafe { self.ptr.as_mut().driver_quirks = (quirks | DriverQuirks::USER_SET).bits() };
     }
 }
 

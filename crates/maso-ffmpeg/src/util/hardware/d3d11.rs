@@ -15,15 +15,16 @@ use windows::{
 
 use crate::util::{
     frame::{Error, Frame, MapFlags, Video, VideoData, VideoDataKind, map_frame, video_private},
-    hardware::{FramesContext, Initialized, frames::Uninitialized},
+    hardware::{FramesContext, Initialized, Uninitialized},
     pixel::PixelFormat,
 };
 
 pub struct D3d11;
 
-pub struct Device<'a> {
+pub struct Device<'a, State = Initialized> {
     ptr: NonNull<AVD3D11VADeviceContext>,
     _owner: PhantomData<&'a ()>,
+    _state: PhantomData<State>,
 }
 
 pub struct Frames<'a, State = Initialized> {
@@ -60,7 +61,7 @@ impl<'a> VideoDataKind<'a> for D3d11 {
 impl super::private::Sealed for D3d11 {}
 impl video_private::Sealed for D3d11 {}
 
-impl<'a> Device<'a> {
+impl<'a, State> Device<'a, State> {
     pub fn device(&self) -> Option<&ID3D11Device> {
         unsafe {
             let raw = (&raw const self.ptr.as_ref().device).cast();
@@ -119,7 +120,28 @@ impl<'a> Device<'a> {
         Self {
             ptr: ptr.cast(),
             _owner: PhantomData,
+            _state: PhantomData,
         }
+    }
+}
+
+impl Device<'_, Uninitialized> {
+    pub fn set_device(&mut self, device: ID3D11Device) {
+        let slot = unsafe { &mut self.ptr.as_mut().device };
+        let prev = std::mem::replace(slot, device.into_raw().cast());
+        if !prev.is_null() {
+            unsafe { drop(ID3D11Device::from_raw(prev.cast())) };
+        }
+    }
+
+    #[cfg(ffmpeg_8_1)]
+    pub fn set_bind_flags(&mut self, flags: D3D11_BIND_FLAG) {
+        unsafe { self.ptr.as_mut().BindFlags = flags.0 as u32 };
+    }
+
+    #[cfg(ffmpeg_8_1)]
+    pub fn set_misc_flags(&mut self, flags: D3D11_RESOURCE_MISC_FLAG) {
+        unsafe { self.ptr.as_mut().MiscFlags = flags.0 as u32 };
     }
 }
 
@@ -152,13 +174,10 @@ impl<State> Frames<'_, State> {
 
 impl Frames<'_, Uninitialized> {
     pub fn set_texture(&mut self, texture: ID3D11Texture2D) {
-        unsafe {
-            let slot = &raw mut self.ptr.as_mut().texture;
-            let prev = (*slot).cast::<c_void>();
-            if !prev.is_null() {
-                drop(ID3D11Texture2D::from_raw(prev));
-            }
-            *slot = texture.into_raw().cast();
+        let slot = unsafe { &mut self.ptr.as_mut().texture };
+        let prev = std::mem::replace(slot, texture.into_raw().cast());
+        if !prev.is_null() {
+            unsafe { drop(ID3D11Texture2D::from_raw(prev.cast())) };
         }
     }
 

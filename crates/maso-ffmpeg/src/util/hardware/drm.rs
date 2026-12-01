@@ -2,24 +2,31 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use std::{ffi::c_void, marker::PhantomData, os::fd::BorrowedFd, ptr::NonNull, slice};
+use std::{
+    ffi::c_void,
+    marker::PhantomData,
+    os::fd::{BorrowedFd, FromRawFd, IntoRawFd, OwnedFd},
+    ptr::NonNull,
+    slice,
+};
 
 use ffmsys::{
     AVDRMDeviceContext, AVDRMFrameDescriptor, AVDRMLayerDescriptor, AVDRMObjectDescriptor,
-    AVDRMPlaneDescriptor,
+    AVDRMPlaneDescriptor, AVHWDeviceContext,
 };
 
 use crate::util::{
     frame::{Error, Frame, MapFlags, Video, VideoData, VideoDataKind, map_frame, video_private},
-    hardware::{FramesContext, Initialized},
+    hardware::{FramesContext, Initialized, Uninitialized},
     pixel::PixelFormat,
 };
 
 pub struct Drm;
 
-pub struct Device<'a> {
+pub struct Device<'a, State = Initialized> {
     ptr: NonNull<AVDRMDeviceContext>,
     _owner: PhantomData<&'a ()>,
+    _state: PhantomData<State>,
 }
 
 #[derive(Clone, Copy)]
@@ -41,6 +48,19 @@ pub struct Plane<'a> {
 #[repr(transparent)]
 pub struct Object(AVDRMObjectDescriptor);
 
+pub(super) unsafe fn prepare(device: &mut AVHWDeviceContext) {
+    let hwctx = unsafe { &mut *device.hwctx.cast::<AVDRMDeviceContext>() };
+    hwctx.fd = -1;
+    device.free = Some(free_device);
+}
+
+unsafe extern "C" fn free_device(device: *mut AVHWDeviceContext) {
+    let hwctx = unsafe { &*(*device).hwctx.cast::<AVDRMDeviceContext>() };
+    if hwctx.fd >= 0 {
+        unsafe { drop(OwnedFd::from_raw_fd(hwctx.fd)) };
+    }
+}
+
 impl<'a> VideoDataKind<'a> for Drm {
     type Output = Data<'a>;
 
@@ -56,7 +76,7 @@ impl<'a> VideoDataKind<'a> for Drm {
 impl super::private::Sealed for Drm {}
 impl video_private::Sealed for Drm {}
 
-impl Device<'_> {
+impl<State> Device<'_, State> {
     pub fn fd(&self) -> Option<BorrowedFd<'_>> {
         unsafe {
             let fd = self.ptr.as_ref().fd;
@@ -66,11 +86,24 @@ impl Device<'_> {
             Some(BorrowedFd::borrow_raw(fd))
         }
     }
+}
 
+impl Device<'_, Uninitialized> {
+    pub fn set_fd(&mut self, fd: OwnedFd) {
+        let slot = unsafe { &mut self.ptr.as_mut().fd };
+        let prev = std::mem::replace(slot, fd.into_raw_fd());
+        if prev >= 0 {
+            unsafe { drop(OwnedFd::from_raw_fd(prev)) };
+        }
+    }
+}
+
+impl<State> Device<'_, State> {
     pub(super) unsafe fn from_raw(ptr: NonNull<c_void>) -> Self {
         Self {
             ptr: ptr.cast(),
             _owner: PhantomData,
+            _state: PhantomData,
         }
     }
 }
