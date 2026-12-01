@@ -118,11 +118,11 @@ impl<K: Kind> Parameters<K> {
 }
 
 impl Parameters<Video> {
-    pub fn width(&self) -> i32 {
+    pub fn width(&self) -> u32 {
         self.inner.width()
     }
 
-    pub fn height(&self) -> i32 {
+    pub fn height(&self) -> u32 {
         self.inner.height()
     }
 
@@ -227,11 +227,11 @@ impl<'a, K: Kind> ParametersRef<'a, K> {
 }
 
 impl ParametersRef<'_, Video> {
-    pub fn width(&self) -> i32 {
+    pub fn width(&self) -> u32 {
         self.inner.width()
     }
 
-    pub fn height(&self) -> i32 {
+    pub fn height(&self) -> u32 {
         self.inner.height()
     }
 

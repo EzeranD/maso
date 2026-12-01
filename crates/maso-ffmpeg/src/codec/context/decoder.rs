@@ -3,14 +3,15 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::{
-    Context, Decoder, GetFormatContext, Opened, ReceiveFrameError, ReceiveFrameFlags,
-    SendPacketError, Unopened,
+    Context, DecodeSubtitleError, Decoder, Error, GetFormatContext, Opened, ReceiveFrameError,
+    ReceiveFrameFlags, SendPacketError, Unopened,
 };
 use crate::{
-    codec::packet::Packet,
+    codec::{packet::Packet, subtitle},
     util::{
+        Rational,
         frame::{Frame, Kind as FrameKind},
-        media::{Kind, Video},
+        media::{Kind, Subtitle, Video},
         pixel::PixelFormat,
     },
 };
@@ -26,6 +27,12 @@ pub enum Discard {
     All,
 }
 
+impl<K: Kind> Context<Unopened, Decoder, K> {
+    pub fn set_packet_time_base(&mut self, time_base: Rational) -> Result<(), Error> {
+        self.inner.set_packet_time_base(time_base)
+    }
+}
+
 impl Context<Unopened, Decoder, Video> {
     pub fn get_format<F>(&mut self, f: F)
     where
@@ -35,8 +42,17 @@ impl Context<Unopened, Decoder, Video> {
     }
 }
 
+impl Context<Unopened, Decoder, Subtitle> {
+    pub fn set_subtitle_char_encoding(&mut self, encoding: Option<&str>) -> Result<(), Error> {
+        self.inner.set_subtitle_char_encoding(encoding)
+    }
+}
+
 impl<K: Kind> Context<Opened, Decoder, K> {
-    pub fn send_packet(&mut self, packet: Option<&Packet>) -> Result<(), SendPacketError> {
+    pub fn send_packet(&mut self, packet: Option<&Packet>) -> Result<(), SendPacketError>
+    where
+        K: FrameKind,
+    {
         self.inner.send_packet(packet)
     }
 
@@ -52,9 +68,32 @@ impl<K: Kind> Context<Opened, Decoder, K> {
     }
 }
 
+impl Context<Opened, Decoder, Subtitle> {
+    pub fn decode(
+        &mut self,
+        packet: &Packet,
+    ) -> Result<Option<subtitle::Subtitle>, DecodeSubtitleError> {
+        self.inner.decode_subtitle(packet)
+    }
+
+    pub fn subtitle_header(&self) -> Option<&[u8]> {
+        self.inner.subtitle_header()
+    }
+}
+
 impl<State, K: Kind> Context<State, Decoder, K> {
+    pub fn packet_time_base(&self) -> Rational {
+        self.inner.packet_time_base()
+    }
+
     pub fn skip_frame(&mut self, discard: Discard) {
         self.inner.skip_frame(discard);
+    }
+}
+
+impl<State> Context<State, Decoder, Subtitle> {
+    pub fn subtitle_char_encoding(&self) -> Option<&str> {
+        self.inner.subtitle_char_encoding()
     }
 }
 

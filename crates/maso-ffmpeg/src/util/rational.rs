@@ -15,6 +15,8 @@ pub trait Rescale {
 }
 
 impl Rational {
+    pub const MICROSECONDS: Self = Self::new(1, ffmsys::AV_TIME_BASE);
+
     pub const fn new(numerator: i32, denominator: i32) -> Self {
         Self {
             numerator,

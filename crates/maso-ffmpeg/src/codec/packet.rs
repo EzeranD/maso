@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use std::{ffi::c_int, ptr::NonNull};
+use std::{ffi::c_int, ptr::NonNull, slice};
 
 use bitflags::bitflags;
 use ffmsys::{
@@ -61,6 +61,18 @@ impl Packet {
     pub fn dts(&self) -> Option<i64> {
         let value = unsafe { self.ptr.as_ref().dts };
         (value != ffmsys::AV_NOPTS_VALUE).then_some(value)
+    }
+
+    pub fn data(&self) -> Option<&[u8]> {
+        let packet = unsafe { self.ptr.as_ref() };
+        let size = usize::try_from(packet.size).ok()?;
+        if size == 0 {
+            return Some(&[]);
+        }
+        if packet.data.is_null() || size > isize::MAX as usize {
+            return None;
+        }
+        Some(unsafe { slice::from_raw_parts(packet.data, size) })
     }
 
     pub fn size(&self) -> i32 {

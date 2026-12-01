@@ -98,12 +98,12 @@ impl Inner {
         unsafe { self.ptr.as_ref().level }
     }
 
-    pub(super) fn width(&self) -> i32 {
-        unsafe { self.ptr.as_ref().width }
+    pub(super) fn width(&self) -> u32 {
+        unsafe { self.ptr.as_ref().width.max(0) as u32 }
     }
 
-    pub(super) fn height(&self) -> i32 {
-        unsafe { self.ptr.as_ref().height }
+    pub(super) fn height(&self) -> u32 {
+        unsafe { self.ptr.as_ref().height.max(0) as u32 }
     }
 
     pub(super) fn sample_aspect_ratio(&self) -> Rational {

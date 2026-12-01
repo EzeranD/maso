@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use std::ffi::NulError;
+
 use snafu::Snafu;
 
 use crate::util::Code;
@@ -15,6 +17,18 @@ pub enum Error {
     SetParameters { source: Code },
     #[snafu(display("failed to open codec"))]
     OpenCodec { source: Code },
+    #[snafu(display("packet time base must be positive"))]
+    InvalidPacketTimeBase,
+    #[snafu(display("character encoding name contains a null byte"))]
+    InvalidCharEncoding { source: NulError },
+    #[snafu(display("failed to allocate character encoding name"))]
+    AllocCharEncoding,
+}
+
+#[derive(Debug, Snafu)]
+#[snafu(display("failed to decode subtitle"), visibility(pub(super)))]
+pub struct DecodeSubtitleError {
+    pub source: Code,
 }
 
 #[derive(Debug, Snafu)]

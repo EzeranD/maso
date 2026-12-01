@@ -22,7 +22,10 @@ impl<K: Kind> Context<Opened, Encoder, K> {
         self.inner.send_frame(frame)
     }
 
-    pub fn receive_packet(&mut self, packet: &mut Packet) -> Result<(), ReceivePacketError> {
+    pub fn receive_packet(&mut self, packet: &mut Packet) -> Result<(), ReceivePacketError>
+    where
+        K: FrameKind,
+    {
         self.inner.receive_packet(packet)
     }
 

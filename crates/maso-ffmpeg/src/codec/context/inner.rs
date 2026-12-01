@@ -3,18 +3,19 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::{
-    ffi::c_uint,
+    ffi::{CStr, CString, c_uint},
     ptr::{self, NonNull},
+    slice,
     sync::Arc,
 };
 
 use bitflags::bitflags;
 use ffmsys::{
-    AVCodecContext, avcodec_alloc_context3, avcodec_flush_buffers, avcodec_open2,
-    avcodec_parameters_to_context, avcodec_receive_frame, avcodec_receive_packet,
+    AVCodecContext, avcodec_alloc_context3, avcodec_decode_subtitle2, avcodec_flush_buffers,
+    avcodec_open2, avcodec_parameters_to_context, avcodec_receive_frame, avcodec_receive_packet,
     avcodec_send_frame, avcodec_send_packet,
 };
-use snafu::{OptionExt, ResultExt};
+use snafu::{OptionExt, ResultExt, ensure};
 
 use super::{GetFormatContext, GetFormatFn};
 use crate::{
@@ -23,16 +24,19 @@ use crate::{
         context::{
             Discard,
             error::{
-                AllocContextSnafu, Error, OpenCodecSnafu, ReceiveFrameError, ReceivePacketError,
-                SendFrameError, SendPacketError, SetParametersSnafu,
+                AllocCharEncodingSnafu, AllocContextSnafu, DecodeSubtitleError,
+                DecodeSubtitleSnafu, Error, InvalidCharEncodingSnafu, InvalidPacketTimeBaseSnafu,
+                OpenCodecSnafu, ReceiveFrameError, ReceivePacketError, SendFrameError,
+                SendPacketError, SetParametersSnafu,
             },
             get_format::get_format,
         },
         packet::Packet,
         parameters::Parameters,
+        subtitle::Subtitle,
     },
     util::{
-        Code, Extensions,
+        Code, Extensions, Rational,
         frame::{Frame, Kind as FrameKind},
         hardware::{DeviceContext, FramesContext, Initialized},
         media::Kind,
@@ -76,17 +80,17 @@ impl Inner {
         }
     }
 
-    pub(super) fn device_ctx(&self) -> Option<DeviceContext> {
-        unsafe {
-            let ptr = self.ptr.as_ref().hw_device_ctx;
-            DeviceContext::ref_from_ptr(ptr)
-        }
-    }
-
     pub(super) fn open<M: Mode, K: Kind>(
         &mut self,
         codec: Option<&Codec<M, K>>,
     ) -> Result<(), Error> {
+        #[cfg(not(ffmpeg_5_0))]
+        if matches!(K::TYPE, crate::util::MediaType::Subtitle) {
+            unsafe {
+                self.ptr.as_mut().sub_text_format = ffmsys::FF_SUB_TEXT_FMT_ASS;
+            }
+        }
+
         unsafe {
             let res = avcodec_open2(
                 self.as_mut_ptr(),
@@ -100,6 +104,23 @@ impl Inner {
         }
     }
 
+    pub(super) fn set_packet_time_base(&mut self, time_base: Rational) -> Result<(), Error> {
+        ensure!(
+            time_base.numerator > 0 && time_base.denominator > 0,
+            InvalidPacketTimeBaseSnafu
+        );
+        unsafe { self.ptr.as_mut().pkt_timebase = time_base.into() };
+        Ok(())
+    }
+
+    pub(super) fn set_width(&mut self, width: i32) {
+        unsafe { self.ptr.as_mut().width = width };
+    }
+
+    pub(super) fn set_height(&mut self, height: i32) {
+        unsafe { self.ptr.as_mut().height = height };
+    }
+
     pub(super) fn get_format<F>(&mut self, f: F)
     where
         F: Fn(&mut GetFormatContext<'_>, &[PixelFormat]) -> PixelFormat + Send + Sync + 'static,
@@ -109,12 +130,40 @@ impl Inner {
         unsafe { (*ptr).get_format = Some(get_format) }
     }
 
+    pub(super) fn set_frames_ctx(&mut self, frames: Option<FramesContext<Initialized>>) {
+        unsafe {
+            let hw_frames_ctx = &raw mut self.ptr.as_mut().hw_frames_ctx;
+            ffmsys::av_buffer_unref(hw_frames_ctx);
+            *hw_frames_ctx = frames.map_or(ptr::null_mut(), FramesContext::into_ptr);
+        }
+    }
+
     pub(super) fn set_device_ctx(&mut self, device: DeviceContext) {
         unsafe {
             let hw_device_ctx = &raw mut self.ptr.as_mut().hw_device_ctx;
             ffmsys::av_buffer_unref(hw_device_ctx);
             *hw_device_ctx = device.into_ptr();
         }
+    }
+
+    pub(super) fn set_subtitle_char_encoding(
+        &mut self,
+        encoding: Option<&str>,
+    ) -> Result<(), Error> {
+        let encoding = match encoding {
+            Some(name) => {
+                let name = CString::new(name).context(InvalidCharEncodingSnafu)?;
+                NonNull::new(unsafe { ffmsys::av_strdup(name.as_ptr()) })
+                    .context(AllocCharEncodingSnafu)?
+                    .as_ptr()
+            }
+            None => ptr::null_mut(),
+        };
+
+        let ctx = unsafe { self.ptr.as_mut() };
+        let previous = std::mem::replace(&mut ctx.sub_charenc, encoding);
+        unsafe { ffmsys::av_free(previous.cast()) };
+        Ok(())
     }
 }
 
@@ -187,17 +236,39 @@ impl Inner {
     pub(super) fn flush(&mut self) {
         unsafe { avcodec_flush_buffers(self.as_mut_ptr()) }
     }
+
+    pub(super) fn decode_subtitle(
+        &mut self,
+        packet: &Packet,
+    ) -> Result<Option<Subtitle>, DecodeSubtitleError> {
+        let mut subtitle = Subtitle::new();
+        let mut got_subtitle = 0;
+        let res = unsafe {
+            avcodec_decode_subtitle2(
+                self.as_mut_ptr(),
+                subtitle.as_mut_ptr(),
+                &raw mut got_subtitle,
+                packet.as_ptr().cast_mut(),
+            )
+        };
+        if res < 0 {
+            return Err(Code::from(res)).context(DecodeSubtitleSnafu);
+        }
+
+        Ok((got_subtitle != 0).then_some(subtitle))
+    }
+
+    pub(super) fn subtitle_header(&self) -> Option<&[u8]> {
+        let ctx = unsafe { self.ptr.as_ref() };
+        let len = usize::try_from(ctx.subtitle_header_size).ok()?;
+        if ctx.subtitle_header.is_null() || len == 0 {
+            return None;
+        }
+        Some(unsafe { slice::from_raw_parts(ctx.subtitle_header, len) })
+    }
 }
 
 impl Inner {
-    pub(super) fn set_frames_ctx(&mut self, frames: Option<FramesContext<Initialized>>) {
-        unsafe {
-            let hw_frames_ctx = &raw mut self.ptr.as_mut().hw_frames_ctx;
-            ffmsys::av_buffer_unref(hw_frames_ctx);
-            *hw_frames_ctx = frames.map_or(ptr::null_mut(), FramesContext::into_ptr);
-        }
-    }
-
     pub(super) fn codec<M: Mode, K: Kind>(&self) -> Option<Codec<M, K>> {
         unsafe {
             let ptr = self.ptr.as_ref().codec;
@@ -205,14 +276,6 @@ impl Inner {
         }
     }
 
-    pub(super) fn skip_frame(&mut self, discard: Discard) {
-        unsafe {
-            self.ptr.as_mut().skip_frame = discard.into();
-        }
-    }
-}
-
-impl Inner {
     pub(super) fn extensions(&self) -> &Extensions {
         let ptr = self.ptr.as_ptr();
         unsafe { &*((*ptr).opaque.cast::<Extensions>()) }
@@ -221,6 +284,39 @@ impl Inner {
     pub(super) fn extensions_mut(&mut self) -> &mut Extensions {
         let ptr = self.ptr.as_ptr();
         unsafe { &mut *(*ptr).opaque.cast::<Extensions>() }
+    }
+
+    pub(super) fn packet_time_base(&self) -> Rational {
+        unsafe { self.ptr.as_ref().pkt_timebase.into() }
+    }
+
+    pub(super) fn width(&self) -> u32 {
+        unsafe { self.ptr.as_ref().width.max(0) as u32 }
+    }
+
+    pub(super) fn height(&self) -> u32 {
+        unsafe { self.ptr.as_ref().height.max(0) as u32 }
+    }
+
+    pub(super) fn device_ctx(&self) -> Option<DeviceContext> {
+        unsafe {
+            let ptr = self.ptr.as_ref().hw_device_ctx;
+            DeviceContext::ref_from_ptr(ptr)
+        }
+    }
+
+    pub(super) fn skip_frame(&mut self, discard: Discard) {
+        unsafe {
+            self.ptr.as_mut().skip_frame = discard.into();
+        }
+    }
+
+    pub(super) fn subtitle_char_encoding(&self) -> Option<&str> {
+        let encoding = unsafe { self.ptr.as_ref().sub_charenc };
+        if encoding.is_null() {
+            return None;
+        }
+        unsafe { CStr::from_ptr(encoding) }.to_str().ok()
     }
 
     pub(super) fn as_ptr(&self) -> *const AVCodecContext {

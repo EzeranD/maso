@@ -8,6 +8,7 @@ pub mod context;
 pub mod hw_config;
 pub mod packet;
 pub mod parameters;
+pub mod subtitle;
 
 pub use codec::{Codec, CodecId, CodecMode, CodecType};
 
