@@ -14,7 +14,10 @@ use crate::{
     },
     util::{
         Code, MediaType, Rational,
+        channel_layout::ChannelLayoutRef,
         media::{Audio, Kind, Unknown, Video},
+        pixel::PixelFormat,
+        sample::SampleFormat,
     },
 };
 
@@ -69,12 +72,12 @@ impl<K: Kind> Parameters<K> {
         self.inner.media_type()
     }
 
-    pub fn codec_tag(&self) -> u32 {
-        self.inner.codec_tag()
-    }
-
     pub fn codec_id(&self) -> CodecId {
         self.inner.codec_id()
+    }
+
+    pub fn codec_tag(&self) -> u32 {
+        self.inner.codec_tag()
     }
 
     pub fn extradata(&self) -> Option<&[u8]> {
@@ -118,6 +121,10 @@ impl<K: Kind> Parameters<K> {
 }
 
 impl Parameters<Video> {
+    pub fn pixel_format(&self) -> PixelFormat {
+        self.inner.pixel_format()
+    }
+
     pub fn width(&self) -> u32 {
         self.inner.width()
     }
@@ -141,28 +148,44 @@ impl Parameters<Video> {
 }
 
 impl Parameters<Audio> {
-    pub fn sample_rate(&self) -> i32 {
+    pub fn sample_format(&self) -> SampleFormat {
+        self.inner.sample_format()
+    }
+
+    pub fn channel_layout(&self) -> ChannelLayoutRef<'_> {
+        self.inner.channel_layout()
+    }
+
+    pub fn channels(&self) -> u32 {
+        self.inner.channels()
+    }
+
+    pub fn sample_rate(&self) -> u32 {
         self.inner.sample_rate()
     }
 
-    pub fn block_align(&self) -> i32 {
+    pub fn block_align(&self) -> u32 {
         self.inner.block_align()
     }
 
-    pub fn frame_size(&self) -> i32 {
+    pub fn frame_size(&self) -> u32 {
         self.inner.frame_size()
     }
 
-    pub fn initial_padding(&self) -> i32 {
+    pub fn initial_padding(&self) -> u32 {
         self.inner.initial_padding()
     }
 
-    pub fn trailing_padding(&self) -> i32 {
+    pub fn trailing_padding(&self) -> u32 {
         self.inner.trailing_padding()
     }
 
     pub fn seek_preroll(&self) -> i32 {
         self.inner.seek_preroll()
+    }
+
+    pub fn frame_duration(&self, frame_bytes: usize) -> Option<u32> {
+        self.inner.frame_duration(frame_bytes)
     }
 }
 
@@ -182,12 +205,12 @@ impl<'a, K: Kind> ParametersRef<'a, K> {
         self.inner.media_type()
     }
 
-    pub fn codec_tag(&self) -> u32 {
-        self.inner.codec_tag()
-    }
-
     pub fn codec_id(&self) -> CodecId {
         self.inner.codec_id()
+    }
+
+    pub fn codec_tag(&self) -> u32 {
+        self.inner.codec_tag()
     }
 
     pub fn extradata(&self) -> Option<&[u8]> {
@@ -227,6 +250,10 @@ impl<'a, K: Kind> ParametersRef<'a, K> {
 }
 
 impl ParametersRef<'_, Video> {
+    pub fn pixel_format(&self) -> PixelFormat {
+        self.inner.pixel_format()
+    }
+
     pub fn width(&self) -> u32 {
         self.inner.width()
     }
@@ -250,28 +277,44 @@ impl ParametersRef<'_, Video> {
 }
 
 impl ParametersRef<'_, Audio> {
-    pub fn sample_rate(&self) -> i32 {
+    pub fn sample_format(&self) -> SampleFormat {
+        self.inner.sample_format()
+    }
+
+    pub fn channel_layout(&self) -> ChannelLayoutRef<'_> {
+        self.inner.channel_layout()
+    }
+
+    pub fn channels(&self) -> u32 {
+        self.inner.channels()
+    }
+
+    pub fn sample_rate(&self) -> u32 {
         self.inner.sample_rate()
     }
 
-    pub fn block_align(&self) -> i32 {
+    pub fn block_align(&self) -> u32 {
         self.inner.block_align()
     }
 
-    pub fn frame_size(&self) -> i32 {
+    pub fn frame_size(&self) -> u32 {
         self.inner.frame_size()
     }
 
-    pub fn initial_padding(&self) -> i32 {
+    pub fn initial_padding(&self) -> u32 {
         self.inner.initial_padding()
     }
 
-    pub fn trailing_padding(&self) -> i32 {
+    pub fn trailing_padding(&self) -> u32 {
         self.inner.trailing_padding()
     }
 
     pub fn seek_preroll(&self) -> i32 {
         self.inner.seek_preroll()
+    }
+
+    pub fn frame_duration(&self, frame_bytes: usize) -> Option<u32> {
+        self.inner.frame_duration(frame_bytes)
     }
 }
 

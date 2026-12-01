@@ -4,4 +4,5 @@
 
 pub mod codec;
 pub mod format;
+pub mod swresample;
 pub mod util;

@@ -11,13 +11,13 @@ use std::{
 
 use bitflags::bitflags;
 use ffmsys::{
-    AVCodecContext, avcodec_alloc_context3, avcodec_decode_subtitle2, avcodec_flush_buffers,
-    avcodec_open2, avcodec_parameters_to_context, avcodec_receive_frame, avcodec_receive_packet,
-    avcodec_send_frame, avcodec_send_packet,
+    AVAudioServiceType::*, AVCodecContext, avcodec_alloc_context3, avcodec_decode_subtitle2,
+    avcodec_flush_buffers, avcodec_open2, avcodec_parameters_to_context, avcodec_receive_frame,
+    avcodec_receive_packet, avcodec_send_frame, avcodec_send_packet,
 };
 use snafu::{OptionExt, ResultExt, ensure};
 
-use super::{GetFormatContext, GetFormatFn};
+use super::{AudioServiceType, GetFormatContext, GetFormatFn};
 use crate::{
     codec::{
         Codec, Mode,
@@ -37,10 +37,12 @@ use crate::{
     },
     util::{
         Code, Extensions, Rational,
+        channel_layout::{self, ChannelLayoutRef},
         frame::{Frame, Kind as FrameKind},
         hardware::{DeviceContext, FramesContext, Initialized},
         media::Kind,
         pixel::PixelFormat,
+        sample::SampleFormat,
     },
 };
 
@@ -284,6 +286,119 @@ impl Inner {
     pub(super) fn extensions_mut(&mut self) -> &mut Extensions {
         let ptr = self.ptr.as_ptr();
         unsafe { &mut *(*ptr).opaque.cast::<Extensions>() }
+    }
+
+    pub(super) fn sample_rate(&self) -> u32 {
+        unsafe { self.ptr.as_ref().sample_rate.max(0) as u32 }
+    }
+
+    pub(super) fn sample_format(&self) -> SampleFormat {
+        unsafe { SampleFormat::from_raw(self.ptr.as_ref().sample_fmt) }
+    }
+
+    pub(super) fn channel_layout(&self) -> ChannelLayoutRef<'_> {
+        let raw = unsafe { self.ptr.as_ref() };
+        #[cfg(ffmpeg_5_1)]
+        {
+            ChannelLayoutRef::from_raw(&raw.ch_layout)
+        }
+        #[cfg(not(ffmpeg_5_1))]
+        {
+            ChannelLayoutRef::from_raw(&raw.channel_layout, raw.channels)
+        }
+    }
+
+    pub(super) fn channels(&self) -> u32 {
+        self.channel_layout().channels()
+    }
+
+    pub(super) fn frame_size(&self) -> u32 {
+        unsafe { self.ptr.as_ref().frame_size.max(0) as u32 }
+    }
+
+    pub(super) fn block_align(&self) -> u32 {
+        unsafe { self.ptr.as_ref().block_align.max(0) as u32 }
+    }
+
+    pub(super) fn audio_service_type(&self) -> Option<AudioServiceType> {
+        match unsafe { self.ptr.as_ref().audio_service_type } {
+            AV_AUDIO_SERVICE_TYPE_MAIN => Some(AudioServiceType::Main),
+            AV_AUDIO_SERVICE_TYPE_EFFECTS => Some(AudioServiceType::Effects),
+            AV_AUDIO_SERVICE_TYPE_VISUALLY_IMPAIRED => Some(AudioServiceType::VisuallyImpaired),
+            AV_AUDIO_SERVICE_TYPE_HEARING_IMPAIRED => Some(AudioServiceType::HearingImpaired),
+            AV_AUDIO_SERVICE_TYPE_DIALOGUE => Some(AudioServiceType::Dialogue),
+            AV_AUDIO_SERVICE_TYPE_COMMENTARY => Some(AudioServiceType::Commentary),
+            AV_AUDIO_SERVICE_TYPE_EMERGENCY => Some(AudioServiceType::Emergency),
+            AV_AUDIO_SERVICE_TYPE_VOICE_OVER => Some(AudioServiceType::VoiceOver),
+            AV_AUDIO_SERVICE_TYPE_KARAOKE => Some(AudioServiceType::Karaoke),
+            AV_AUDIO_SERVICE_TYPE_NB => None,
+        }
+    }
+
+    pub(super) fn requested_sample_format(&self) -> SampleFormat {
+        unsafe { SampleFormat::from_raw(self.ptr.as_ref().request_sample_fmt) }
+    }
+
+    pub(super) fn initial_padding(&self) -> u32 {
+        unsafe { self.ptr.as_ref().initial_padding.max(0) as u32 }
+    }
+
+    pub(super) fn trailing_padding(&self) -> u32 {
+        unsafe { self.ptr.as_ref().trailing_padding.max(0) as u32 }
+    }
+
+    pub(super) fn seek_preroll(&self) -> i32 {
+        unsafe { self.ptr.as_ref().seek_preroll }
+    }
+
+    pub(super) fn delay(&self) -> u32 {
+        unsafe { self.ptr.as_ref().delay.max(0) as u32 }
+    }
+
+    pub(super) fn frame_duration(&self, frame_bytes: usize) -> Option<u32> {
+        let duration = unsafe {
+            ffmsys::av_get_audio_frame_duration(self.ptr.as_ptr(), frame_bytes.try_into().ok()?)
+        };
+        (duration > 0).then_some(duration as u32)
+    }
+
+    pub(super) fn set_sample_rate(&mut self, rate: u32) -> Result<(), Error> {
+        if rate == 0 {
+            return Err(Error::InvalidSampleRate);
+        }
+        unsafe {
+            self.ptr.as_mut().sample_rate =
+                rate.try_into().map_err(|_| Error::InvalidSampleRate)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn set_channel_layout(&mut self, layout: ChannelLayoutRef<'_>) -> Result<(), Error> {
+        if !layout.is_valid() {
+            return Err(channel_layout::Error::InvalidLayout.into());
+        }
+        let context = unsafe { self.ptr.as_mut() };
+        #[cfg(ffmpeg_5_1)]
+        layout.copy_into(&mut context.ch_layout)?;
+        #[cfg(not(ffmpeg_7_0))]
+        {
+            context.channel_layout = layout.mask().unwrap_or(0);
+            context.channels = layout.channels() as i32;
+        }
+        Ok(())
+    }
+
+    pub(super) fn set_requested_sample_format(
+        &mut self,
+        format: SampleFormat,
+    ) -> Result<(), Error> {
+        if format != SampleFormat::NONE && format.bytes_per_sample() == 0 {
+            return Err(Error::InvalidSampleFormat);
+        }
+        unsafe {
+            self.ptr.as_mut().request_sample_fmt = format.as_raw();
+        }
+        Ok(())
     }
 
     pub(super) fn packet_time_base(&self) -> Rational {

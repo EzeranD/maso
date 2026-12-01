@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use std::{ptr::NonNull, slice};
+use std::{mem, ptr::NonNull, slice};
 
 use ffmsys::{
     AVCodecParameters, avcodec_parameters_alloc, avcodec_parameters_copy, avcodec_parameters_free,
@@ -16,7 +16,10 @@ use crate::{
         CodecId,
         context::{Context, Mode},
     },
-    util::{MediaType, Rational, media::Kind},
+    util::{
+        MediaType, Rational, channel_layout::ChannelLayoutRef, media::Kind, pixel::PixelFormat,
+        sample::SampleFormat,
+    },
 };
 
 pub(super) struct Inner {
@@ -119,28 +122,66 @@ impl Inner {
         unsafe { self.ptr.as_ref().video_delay }
     }
 
-    pub(super) fn sample_rate(&self) -> i32 {
-        unsafe { self.ptr.as_ref().sample_rate }
+    pub(super) fn pixel_format(&self) -> PixelFormat {
+        unsafe {
+            let format = self.ptr.as_ref().format;
+            if format < 0 {
+                PixelFormat::NONE
+            } else {
+                PixelFormat::from_raw(mem::transmute(format))
+            }
+        }
     }
 
-    pub(super) fn block_align(&self) -> i32 {
-        unsafe { self.ptr.as_ref().block_align }
+    pub(super) fn sample_format(&self) -> SampleFormat {
+        unsafe { SampleFormat::from_frame_format(self.ptr.as_ref().format) }
     }
 
-    pub(super) fn frame_size(&self) -> i32 {
-        unsafe { self.ptr.as_ref().frame_size }
+    pub(super) fn channel_layout(&self) -> ChannelLayoutRef<'_> {
+        let raw = unsafe { self.ptr.as_ref() };
+        #[cfg(ffmpeg_5_1)]
+        {
+            ChannelLayoutRef::from_raw(&raw.ch_layout)
+        }
+        #[cfg(not(ffmpeg_5_1))]
+        {
+            ChannelLayoutRef::from_raw(&raw.channel_layout, raw.channels)
+        }
     }
 
-    pub(super) fn initial_padding(&self) -> i32 {
-        unsafe { self.ptr.as_ref().initial_padding }
+    pub(super) fn channels(&self) -> u32 {
+        self.channel_layout().channels()
     }
 
-    pub(super) fn trailing_padding(&self) -> i32 {
-        unsafe { self.ptr.as_ref().trailing_padding }
+    pub(super) fn sample_rate(&self) -> u32 {
+        unsafe { self.ptr.as_ref().sample_rate.max(0) as u32 }
+    }
+
+    pub(super) fn block_align(&self) -> u32 {
+        unsafe { self.ptr.as_ref().block_align.max(0) as u32 }
+    }
+
+    pub(super) fn frame_size(&self) -> u32 {
+        unsafe { self.ptr.as_ref().frame_size.max(0) as u32 }
+    }
+
+    pub(super) fn initial_padding(&self) -> u32 {
+        unsafe { self.ptr.as_ref().initial_padding.max(0) as u32 }
+    }
+
+    pub(super) fn trailing_padding(&self) -> u32 {
+        unsafe { self.ptr.as_ref().trailing_padding.max(0) as u32 }
     }
 
     pub(super) fn seek_preroll(&self) -> i32 {
         unsafe { self.ptr.as_ref().seek_preroll }
+    }
+
+    pub(super) fn frame_duration(&self, frame_bytes: usize) -> Option<u32> {
+        let duration = unsafe {
+            ffmsys::av_get_audio_frame_duration2(self.ptr.as_ptr(), frame_bytes.try_into().ok()?)
+        };
+        (duration > 0).then_some(duration as u32)
     }
 
     pub(super) unsafe fn from_ptr(ptr: *mut AVCodecParameters) -> Option<Self> {

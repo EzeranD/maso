@@ -10,9 +10,11 @@ use crate::{
     codec::{packet::Packet, subtitle},
     util::{
         Rational,
+        channel_layout::ChannelLayoutRef,
         frame::{Frame, Kind as FrameKind},
-        media::{Kind, Subtitle, Video},
+        media::{Audio, Kind, Subtitle, Video},
         pixel::PixelFormat,
+        sample::SampleFormat,
     },
 };
 
@@ -27,6 +29,19 @@ pub enum Discard {
     All,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AudioServiceType {
+    Main,
+    Effects,
+    VisuallyImpaired,
+    HearingImpaired,
+    Dialogue,
+    Commentary,
+    Emergency,
+    VoiceOver,
+    Karaoke,
+}
+
 impl<K: Kind> Context<Unopened, Decoder, K> {
     pub fn set_packet_time_base(&mut self, time_base: Rational) -> Result<(), Error> {
         self.inner.set_packet_time_base(time_base)
@@ -39,6 +54,20 @@ impl Context<Unopened, Decoder, Video> {
         F: Fn(&mut GetFormatContext<'_>, &[PixelFormat]) -> PixelFormat + Send + Sync + 'static,
     {
         self.inner.get_format(f);
+    }
+}
+
+impl Context<Unopened, Decoder, Audio> {
+    pub fn set_sample_rate(&mut self, rate: u32) -> Result<(), Error> {
+        self.inner.set_sample_rate(rate)
+    }
+
+    pub fn set_channel_layout(&mut self, layout: ChannelLayoutRef<'_>) -> Result<(), Error> {
+        self.inner.set_channel_layout(layout)
+    }
+
+    pub fn set_requested_sample_format(&mut self, format: SampleFormat) -> Result<(), Error> {
+        self.inner.set_requested_sample_format(format)
     }
 }
 
@@ -88,6 +117,60 @@ impl<State, K: Kind> Context<State, Decoder, K> {
 
     pub fn skip_frame(&mut self, discard: Discard) {
         self.inner.skip_frame(discard);
+    }
+}
+
+impl<State> Context<State, Decoder, Audio> {
+    pub fn sample_rate(&self) -> u32 {
+        self.inner.sample_rate()
+    }
+
+    pub fn sample_format(&self) -> SampleFormat {
+        self.inner.sample_format()
+    }
+
+    pub fn channel_layout(&self) -> ChannelLayoutRef<'_> {
+        self.inner.channel_layout()
+    }
+
+    pub fn channels(&self) -> u32 {
+        self.inner.channels()
+    }
+
+    pub fn frame_size(&self) -> u32 {
+        self.inner.frame_size()
+    }
+
+    pub fn block_align(&self) -> u32 {
+        self.inner.block_align()
+    }
+
+    pub fn audio_service_type(&self) -> Option<AudioServiceType> {
+        self.inner.audio_service_type()
+    }
+
+    pub fn requested_sample_format(&self) -> SampleFormat {
+        self.inner.requested_sample_format()
+    }
+
+    pub fn initial_padding(&self) -> u32 {
+        self.inner.initial_padding()
+    }
+
+    pub fn trailing_padding(&self) -> u32 {
+        self.inner.trailing_padding()
+    }
+
+    pub fn seek_preroll(&self) -> i32 {
+        self.inner.seek_preroll()
+    }
+
+    pub fn delay(&self) -> u32 {
+        self.inner.delay()
+    }
+
+    pub fn frame_duration(&self, frame_bytes: usize) -> Option<u32> {
+        self.inner.frame_duration(frame_bytes)
     }
 }
 

@@ -19,7 +19,7 @@ mod error;
 mod get_format;
 mod inner;
 
-pub use decoder::Discard;
+pub use decoder::{AudioServiceType, Discard};
 pub use error::{
     DecodeSubtitleError, Error, ReceiveFrameError, ReceivePacketError, SendFrameError,
     SendPacketError,

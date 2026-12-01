@@ -3,12 +3,14 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 pub mod buffer;
+pub mod channel_layout;
 pub mod dictionary;
 pub mod frame;
 pub mod hardware;
 pub mod media;
 pub mod pixel;
 pub mod rational;
+pub mod sample;
 
 use std::{
     any::{Any, TypeId},

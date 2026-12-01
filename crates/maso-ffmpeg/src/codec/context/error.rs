@@ -6,7 +6,7 @@ use std::ffi::NulError;
 
 use snafu::Snafu;
 
-use crate::util::Code;
+use crate::util::{Code, channel_layout};
 
 #[derive(Debug, Snafu)]
 #[snafu(visibility(pub(super)))]
@@ -23,6 +23,12 @@ pub enum Error {
     InvalidCharEncoding { source: NulError },
     #[snafu(display("failed to allocate character encoding name"))]
     AllocCharEncoding,
+    #[snafu(display("invalid sample rate"))]
+    InvalidSampleRate,
+    #[snafu(transparent)]
+    ChannelLayout { source: channel_layout::Error },
+    #[snafu(display("invalid requested sample format"))]
+    InvalidSampleFormat,
 }
 
 #[derive(Debug, Snafu)]

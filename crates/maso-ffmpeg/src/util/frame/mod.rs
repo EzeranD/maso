@@ -24,7 +24,9 @@ use snafu::{OptionExt, ResultExt, Snafu};
 pub use crate::util::media::{Audio, Video};
 use crate::util::{Code, buffer::BufferRef, media::Kind as MediaKind};
 
+pub mod audio;
 mod video;
+pub use audio::{Data as AudioData, DataKind as AudioDataKind, Packed, Planar, Planes};
 pub use video::{Data as VideoData, DataKind as VideoDataKind, MapFlags, Software};
 pub(crate) use video::{map_frame, private as video_private};
 
