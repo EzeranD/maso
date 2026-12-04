@@ -17,7 +17,14 @@ use crate::{
         context::{Context, Mode},
     },
     util::{
-        MediaType, Rational, channel_layout::ChannelLayoutRef, media::Kind, pixel::PixelFormat,
+        MediaType, Rational,
+        channel_layout::ChannelLayoutRef,
+        color::{
+            AlphaMode, ChromaLocation, ColorPrimaries, ColorRange, ColorSpace, ColorTransfer,
+            FieldOrder,
+        },
+        media::Kind,
+        pixel::PixelFormat,
         sample::SampleFormat,
     },
 };
@@ -81,6 +88,21 @@ impl Inner {
         }
     }
 
+    pub(super) fn pixel_format(&self) -> PixelFormat {
+        unsafe {
+            let format = self.ptr.as_ref().format;
+            if format < 0 {
+                PixelFormat::NONE
+            } else {
+                PixelFormat::from_raw(mem::transmute(format))
+            }
+        }
+    }
+
+    pub(super) fn sample_format(&self) -> SampleFormat {
+        unsafe { SampleFormat::from_frame_format(self.ptr.as_ref().format) }
+    }
+
     pub(super) fn bit_rate(&self) -> i64 {
         unsafe { self.ptr.as_ref().bit_rate }
     }
@@ -118,23 +140,32 @@ impl Inner {
         unsafe { self.ptr.as_ref().framerate.into() }
     }
 
+    pub(super) fn field_order(&self) -> FieldOrder {
+        unsafe { self.ptr.as_ref().field_order }.into()
+    }
+
+    pub(super) fn color_range(&self) -> ColorRange {
+        unsafe { self.ptr.as_ref().color_range }.into()
+    }
+
+    pub(super) fn color_primaries(&self) -> ColorPrimaries {
+        unsafe { self.ptr.as_ref().color_primaries }.into()
+    }
+
+    pub(super) fn color_trc(&self) -> ColorTransfer {
+        unsafe { self.ptr.as_ref().color_trc }.into()
+    }
+
+    pub(super) fn color_space(&self) -> ColorSpace {
+        unsafe { self.ptr.as_ref().color_space }.into()
+    }
+
+    pub(super) fn chroma_location(&self) -> ChromaLocation {
+        unsafe { self.ptr.as_ref().chroma_location }.into()
+    }
+
     pub(super) fn video_delay(&self) -> i32 {
         unsafe { self.ptr.as_ref().video_delay }
-    }
-
-    pub(super) fn pixel_format(&self) -> PixelFormat {
-        unsafe {
-            let format = self.ptr.as_ref().format;
-            if format < 0 {
-                PixelFormat::NONE
-            } else {
-                PixelFormat::from_raw(mem::transmute(format))
-            }
-        }
-    }
-
-    pub(super) fn sample_format(&self) -> SampleFormat {
-        unsafe { SampleFormat::from_frame_format(self.ptr.as_ref().format) }
     }
 
     pub(super) fn channel_layout(&self) -> ChannelLayoutRef<'_> {
@@ -175,6 +206,11 @@ impl Inner {
 
     pub(super) fn seek_preroll(&self) -> i32 {
         unsafe { self.ptr.as_ref().seek_preroll }
+    }
+
+    #[cfg(ffmpeg_8_1)]
+    pub(super) fn alpha_mode(&self) -> AlphaMode {
+        unsafe { self.ptr.as_ref().alpha_mode }.into()
     }
 
     pub(super) fn frame_duration(&self, frame_bytes: usize) -> Option<u32> {

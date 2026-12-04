@@ -13,7 +13,12 @@ use snafu::ResultExt;
 
 use super::{ApplyCropSnafu, CropFlags, Error, Frame, InvalidCropSnafu, MapSnafu, Video};
 use crate::util::{
-    Code, hardware,
+    Code, Rational,
+    color::{
+        AlphaMode, ChromaLocation, ColorPrimaries, ColorRange, ColorSpace, ColorTransfer,
+        PictureType,
+    },
+    hardware,
     pixel::{Flags, PixelFormat},
 };
 
@@ -89,6 +94,59 @@ impl Frame<Video> {
                 PixelFormat::from_raw(mem::transmute(format))
             }
         }
+    }
+
+    pub fn picture_type(&self) -> PictureType {
+        unsafe { self.ptr.as_ref().pict_type }.into()
+    }
+
+    pub fn sample_aspect_ratio(&self) -> Rational {
+        unsafe { self.ptr.as_ref().sample_aspect_ratio }.into()
+    }
+
+    pub fn repeat_pict(&self) -> i32 {
+        unsafe { self.ptr.as_ref().repeat_pict }
+    }
+
+    pub fn color_range(&self) -> ColorRange {
+        unsafe { self.ptr.as_ref().color_range }.into()
+    }
+
+    pub fn color_primaries(&self) -> ColorPrimaries {
+        unsafe { self.ptr.as_ref().color_primaries }.into()
+    }
+
+    pub fn color_trc(&self) -> ColorTransfer {
+        unsafe { self.ptr.as_ref().color_trc }.into()
+    }
+
+    pub fn color_space(&self) -> ColorSpace {
+        unsafe { self.ptr.as_ref().colorspace }.into()
+    }
+
+    pub fn chroma_location(&self) -> ChromaLocation {
+        unsafe { self.ptr.as_ref().chroma_location }.into()
+    }
+
+    pub fn crop_top(&self) -> usize {
+        unsafe { self.ptr.as_ref().crop_top }
+    }
+
+    pub fn crop_bottom(&self) -> usize {
+        unsafe { self.ptr.as_ref().crop_bottom }
+    }
+
+    pub fn crop_left(&self) -> usize {
+        unsafe { self.ptr.as_ref().crop_left }
+    }
+
+    pub fn crop_right(&self) -> usize {
+        unsafe { self.ptr.as_ref().crop_right }
+    }
+
+    #[cfg(ffmpeg_8_1)]
+    pub fn alpha_mode(&self) -> AlphaMode {
+        unsafe { self.ptr.as_ref().alpha_mode }.into()
     }
 
     pub fn data(&self) -> Data<'_> {

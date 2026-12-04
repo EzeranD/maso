@@ -15,6 +15,10 @@ use crate::{
     util::{
         Code, MediaType, Rational,
         channel_layout::ChannelLayoutRef,
+        color::{
+            AlphaMode, ChromaLocation, ColorPrimaries, ColorRange, ColorSpace, ColorTransfer,
+            FieldOrder,
+        },
         media::{Audio, Kind, Unknown, Video},
         pixel::PixelFormat,
         sample::SampleFormat,
@@ -142,8 +146,37 @@ impl Parameters<Video> {
         self.inner.framerate()
     }
 
+    pub fn field_order(&self) -> FieldOrder {
+        self.inner.field_order()
+    }
+
+    pub fn color_range(&self) -> ColorRange {
+        self.inner.color_range()
+    }
+
+    pub fn color_primaries(&self) -> ColorPrimaries {
+        self.inner.color_primaries()
+    }
+
+    pub fn color_trc(&self) -> ColorTransfer {
+        self.inner.color_trc()
+    }
+
+    pub fn color_space(&self) -> ColorSpace {
+        self.inner.color_space()
+    }
+
+    pub fn chroma_location(&self) -> ChromaLocation {
+        self.inner.chroma_location()
+    }
+
     pub fn video_delay(&self) -> i32 {
         self.inner.video_delay()
+    }
+
+    #[cfg(ffmpeg_8_1)]
+    pub fn alpha_mode(&self) -> AlphaMode {
+        self.inner.alpha_mode()
     }
 }
 
@@ -271,8 +304,37 @@ impl ParametersRef<'_, Video> {
         self.inner.framerate()
     }
 
+    pub fn field_order(&self) -> FieldOrder {
+        self.inner.field_order()
+    }
+
+    pub fn color_range(&self) -> ColorRange {
+        self.inner.color_range()
+    }
+
+    pub fn color_primaries(&self) -> ColorPrimaries {
+        self.inner.color_primaries()
+    }
+
+    pub fn color_trc(&self) -> ColorTransfer {
+        self.inner.color_trc()
+    }
+
+    pub fn color_space(&self) -> ColorSpace {
+        self.inner.color_space()
+    }
+
+    pub fn chroma_location(&self) -> ChromaLocation {
+        self.inner.chroma_location()
+    }
+
     pub fn video_delay(&self) -> i32 {
         self.inner.video_delay()
+    }
+
+    #[cfg(ffmpeg_8_1)]
+    pub fn alpha_mode(&self) -> AlphaMode {
+        self.inner.alpha_mode()
     }
 }
 

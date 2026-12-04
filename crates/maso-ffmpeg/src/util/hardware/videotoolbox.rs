@@ -5,10 +5,10 @@
 use std::{ffi::c_void, marker::PhantomData, ptr::NonNull};
 
 #[cfg(ffmpeg_7_0)]
-use ffmsys::{AVColorRange, AVVTFramesContext};
+use ffmsys::AVVTFramesContext;
 
 #[cfg(ffmpeg_7_0)]
-use crate::util::hardware::Uninitialized;
+use crate::util::{color::ColorRange, hardware::Uninitialized};
 use crate::util::{
     frame::{Error, Frame, MapFlags, Video, VideoData, VideoDataKind, map_frame, video_private},
     hardware::{FramesContext, Initialized},
@@ -53,8 +53,8 @@ impl video_private::Sealed for VideoToolbox {}
 
 #[cfg(ffmpeg_7_0)]
 impl<State> Frames<'_, State> {
-    pub fn color_range(&self) -> AVColorRange {
-        unsafe { self.ptr.as_ref().color_range }
+    pub fn color_range(&self) -> ColorRange {
+        unsafe { self.ptr.as_ref().color_range }.into()
     }
 
     pub(super) unsafe fn from_raw(ptr: NonNull<c_void>) -> Self {
@@ -68,8 +68,8 @@ impl<State> Frames<'_, State> {
 
 #[cfg(ffmpeg_7_0)]
 impl Frames<'_, Uninitialized> {
-    pub fn set_color_range(&mut self, range: AVColorRange) {
-        unsafe { self.ptr.as_mut().color_range = range };
+    pub fn set_color_range(&mut self, range: ColorRange) {
+        unsafe { self.ptr.as_mut().color_range = range.into() };
     }
 }
 

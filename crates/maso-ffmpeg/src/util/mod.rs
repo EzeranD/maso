@@ -4,6 +4,7 @@
 
 pub mod buffer;
 pub mod channel_layout;
+pub mod color;
 pub mod dictionary;
 pub mod frame;
 pub mod hardware;
@@ -63,7 +64,7 @@ impl Code {
         self.0
     }
 
-    fn fmt_message(&self, buffer: &[u8], f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt_message(self, buffer: &[u8], f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match CStr::from_bytes_until_nul(buffer) {
             Ok(message) => f.write_str(&message.to_string_lossy()),
             Err(_) => write!(f, "Error number {} occurred", self.0),

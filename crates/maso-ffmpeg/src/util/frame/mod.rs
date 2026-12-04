@@ -22,7 +22,9 @@ use ffmsys::{av_frame_ref, av_frame_unref};
 use snafu::{OptionExt, ResultExt, Snafu};
 
 pub use crate::util::media::{Audio, Video};
-use crate::util::{Code, buffer::BufferRef, media::Kind as MediaKind};
+use crate::util::{
+    Code, Rational, buffer::BufferRef, dictionary::DictionaryRef, media::Kind as MediaKind,
+};
 
 pub mod audio;
 mod video;
@@ -72,6 +74,26 @@ bitflags! {
     }
 }
 
+bitflags! {
+    pub struct FrameFlags: c_int {
+        const CORRUPT = ffmsys::AV_FRAME_FLAG_CORRUPT;
+        const KEY = ffmsys::AV_FRAME_FLAG_KEY;
+        const DISCARD = ffmsys::AV_FRAME_FLAG_DISCARD;
+        const INTERLACED = ffmsys::AV_FRAME_FLAG_INTERLACED;
+        const TOP_FIELD_FIRST = ffmsys::AV_FRAME_FLAG_TOP_FIELD_FIRST;
+        const LOSSLESS = ffmsys::AV_FRAME_FLAG_LOSSLESS;
+    }
+}
+
+bitflags! {
+    pub struct DecodeErrorFlags: c_int {
+        const INVALID_BITSTREAM = ffmsys::FF_DECODE_ERROR_INVALID_BITSTREAM;
+        const MISSING_REFERENCE = ffmsys::FF_DECODE_ERROR_MISSING_REFERENCE;
+        const CONCEALMENT_ACTIVE = ffmsys::FF_DECODE_ERROR_CONCEALMENT_ACTIVE;
+        const DECODE_SLICES = ffmsys::FF_DECODE_ERROR_DECODE_SLICES;
+    }
+}
+
 impl<K: Kind> Frame<K> {
     pub fn new() -> Result<Self, Error> {
         unsafe {
@@ -108,6 +130,53 @@ impl<K: Kind> Frame<K> {
                 pts => Some(pts),
             }
         }
+    }
+
+    pub fn pkt_dts(&self) -> Option<i64> {
+        unsafe {
+            match self.ptr.as_ref().pkt_dts {
+                AV_NOPTS_VALUE => None,
+                dts => Some(dts),
+            }
+        }
+    }
+
+    pub fn time_base(&self) -> Rational {
+        unsafe { self.ptr.as_ref().time_base }.into()
+    }
+
+    pub fn quality(&self) -> i32 {
+        unsafe { self.ptr.as_ref().quality }
+    }
+
+    pub fn flags(&self) -> FrameFlags {
+        FrameFlags::from_bits_retain(unsafe { self.ptr.as_ref().flags })
+    }
+
+    pub fn best_effort_timestamp(&self) -> Option<i64> {
+        unsafe {
+            match self.ptr.as_ref().best_effort_timestamp {
+                AV_NOPTS_VALUE => None,
+                timestamp => Some(timestamp),
+            }
+        }
+    }
+
+    pub fn metadata(&self) -> DictionaryRef<'_> {
+        unsafe { DictionaryRef::from_ptr(self.ptr.as_ref().metadata, self) }
+    }
+
+    pub fn decode_error_flags(&self) -> DecodeErrorFlags {
+        DecodeErrorFlags::from_bits_retain(unsafe { self.ptr.as_ref().decode_error_flags })
+    }
+
+    pub fn duration(&self) -> Option<i64> {
+        let frame = unsafe { self.ptr.as_ref() };
+        #[cfg(ffmpeg_6_0)]
+        let duration = frame.duration;
+        #[cfg(not(ffmpeg_6_0))]
+        let duration = frame.pkt_duration;
+        (duration > 0).then_some(duration)
     }
 
     pub fn clone_from(&mut self, source: &Frame<K>) -> Result<(), Error> {

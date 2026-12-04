@@ -139,15 +139,6 @@ impl Frame<Audio> {
         unsafe { self.ptr.as_ref().linesize[0].max(0) as usize }
     }
 
-    pub fn duration(&self) -> Option<i64> {
-        let frame = unsafe { self.ptr.as_ref() };
-        #[cfg(ffmpeg_6_0)]
-        let duration = frame.duration;
-        #[cfg(not(ffmpeg_6_0))]
-        let duration = frame.pkt_duration;
-        (duration > 0).then_some(duration)
-    }
-
     pub(crate) fn audio_planes(&self, format: SampleFormat) -> Option<(&[*mut u8], usize)> {
         let frame = unsafe { self.ptr.as_ref() };
         let channels = self.channels() as usize;
